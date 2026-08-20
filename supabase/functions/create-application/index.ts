@@ -1,0 +1,16 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+Deno.serve(async(req)=>{
+ const admin=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+ const token=req.headers.get('Authorization')?.replace('Bearer ','');if(!token)return new Response(JSON.stringify({error:'Authentication required'}),{status:401})
+ const {data:{user}}=await admin.auth.getUser(token);if(!user)return new Response(JSON.stringify({error:'Authentication required'}),{status:401})
+ const body=await req.json()
+ const {data:profile,error:pError}=await admin.from('profiles').select('id,researcher_type').eq('user_id',user.id).single()
+ if(pError)return new Response(JSON.stringify({error:pError.message}),{status:400})
+ const {data:app,error}=await admin.from('ethics_applications').insert({reference_no:'TEMP',researcher_id:profile.id,title:body.title,protocol_summary:body.protocolSummary,status:'payment_pending'}).select().single()
+ if(error)return new Response(JSON.stringify({error:error.message}),{status:400})
+ const reference='CULREC-'+new Date().getFullYear()+'-'+app.id.replaceAll('-','').slice(0,8).toUpperCase()
+ const {data:updated,error:uError}=await admin.from('ethics_applications').update({reference_no:reference}).eq('id',app.id).select().single()
+ if(uError)return new Response(JSON.stringify({error:uError.message}),{status:400})
+ await admin.from('audit_logs').insert({user_id:user.id,application_id:app.id,action:'application_created',entity_type:'ethics_application',entity_id:app.id})
+ return new Response(JSON.stringify({application:updated}),{headers:{'Content-Type':'application/json'}})
+})
